@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AnderTube</title>
+    <style>
+        * { margin:0; padding:0; box-sizing:border-box; }
+        body { background:#0f0f0f; color:white; font-family:Arial; }
+        
+        .header { 
+            display:flex; justify-content:space-between; 
+            padding:10px 20px; background:#0f0f0f; 
+            border-bottom:1px solid #333; 
+        }
+        .logo { color:red; font-size:24px; font-weight:bold; }
+        
+        .grid { 
+            display:grid; grid-template-columns:repeat(auto-fill, minmax(300px,1fr));
+            gap:20px; padding:20px; 
+        }
+        .card { cursor:pointer; border-radius:10px; overflow:hidden; }
+        .card:hover { transform:scale(1.02); }
+        .card img { width:100%; aspect-ratio:16/9; object-fit:cover; background:#333; }
+        .card h3 { padding:10px; font-size:16px; }
+        
+        .modal { 
+            display:none; position:fixed; top:0; left:0; 
+            width:100%; height:100%; background:rgba(0,0,0,0.95);
+            z-index:1000; overflow-y:auto; 
+        }
+        .modal.active { display:flex; }
+        .modal-content { 
+            display:flex; width:90%; max-width:1400px; 
+            margin:40px auto; gap:20px; 
+        }
+        .player-area { flex:2; }
+        video { width:100%; border-radius:10px; background:black; }
+        .sidebar { flex:1; }
+        .side-card { display:flex; gap:10px; margin-bottom:10px; cursor:pointer; }
+        .side-card img { width:160px; height:90px; object-fit:cover; border-radius:8px; }
+        
+        .upload-btn { background:red; color:white; border:none; padding:10px 20px; 
+                      border-radius:20px; cursor:pointer; font-weight:bold; }
+        .close-btn { position:fixed; top:20px; right:20px; font-size:30px; 
+                     cursor:pointer; z-index:1001; }
+        
+        .comment-box { margin-top:20px; }
+        .comment-box input { 
+            width:100%; padding:10px; background:#1a1a1a; 
+            border:1px solid #333; border-radius:20px; color:white; 
+        }
+        .comment-box button { 
+            margin-top:10px; padding:10px 20px; background:red; 
+            color:white; border:none; border-radius:20px; cursor:pointer; 
+        }
+        .comment { padding:10px; background:#1a1a1a; margin-top:10px; border-radius:8px; }
+        
+        /* Formulario upload */
+        .upload-form { 
+            max-width:500px; margin:100px auto; background:#1a1a1a;
+            padding:30px; border-radius:15px; 
+        }
+        .upload-form input, .upload-form textarea { 
+            width:100%; padding:10px; margin-bottom:15px;
+            background:#0f0f0f; border:1px solid #333; 
+            border-radius:8px; color:white; 
+        }
+        .upload-form button { 
+            width:100%; padding:12px; background:red; 
+            color:white; border:none; border-radius:8px; cursor:pointer; 
+        }
+    </style>
+</head>
+<body>
+
+    <!-- HEADER -->
+    <div class="header">
+        <div class="logo">AnderTube</div>
+        <button class="upload-btn" onclick="showUpload()">⬆ Subir</button>
+    </div>
+
+    <!-- VIDEOS -->
+    <div class="grid" id="videoGrid"></div>
+
+    <!-- MODAL VIDEO -->
+    <div class="modal" id="videoModal">
+        <span class="close-btn" onclick="closeVideo()">✕</span>
+        <div class="modal-content">
+            <div class="player-area">
+                <video id="player" controls></video>
+                <h2 id="videoTitle" style="margin-top:15px;"></h2>
+                <div class="comment-box">
+                    <input id="commentInput" placeholder="Comentar...">
+                    <button onclick="addComment()">Enviar</button>
+                    <div id="commentsArea"></div>
+                </div>
+            </div>
+            <div class="sidebar" id="sidebar"></div>
+        </div>
+    </div>
+
+    <!-- MODAL UPLOAD -->
+    <div class="modal" id="uploadModal">
+        <span class="close-btn" onclick="closeUpload()">✕</span>
+        <div class="upload-form">
+            <h2 style="margin-bottom:20px;">Subir Video</h2>
+            <form id="uploadForm" enctype="multipart/form-data">
+                <input type="text" id="title" placeholder="Título" required>
+                <textarea id="desc" placeholder="Descripción"></textarea>
+                <input type="file" id="videoFile" accept="video/*" required>
+                <input type="file" id="thumbFile" accept="image/*">
+                <button type="submit">Subir Video</button>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        const API = 'http://localhost:8000';
+        let videoActual = null;
+
+        // Cargar videos
+        async function loadVideos() {
+            const res = await fetch(`${API}/videos`);
+            const videos = await res.json();
+            const grid = document.getElementById('videoGrid');
+            grid.innerHTML = videos.map(v => `
+                <div class="card" onclick="openVideo(${v.id})">
+                    <img src="${v.thumbnail_url || ''}" alt="${v.title}">
+                    <h3>${v.title}</h3>
+                </div>
+            `).join('');
+        }
+
+        // Abrir video
+        async function openVideo(id) {
+            const res = await fetch(`${API}/videos/${id}`);
+            const video = await res.json();
+            videoActual = id;
+            
+            document.getElementById('player').src = video.url;
+            document.getElementById('videoTitle').textContent = video.title;
+            document.getElementById('videoModal').classList.add('active');
+            
+            loadComments();
+            loadRecommended();
+        }
+
+        function closeVideo() {
+            document.getElementById('videoModal').classList.remove('active');
+            document.getElementById('player').src = '';
+        }
+
+        // Comentarios
+        async function loadComments() {
+            const res = await fetch(`${API}/videos/${videoActual}/comments`);
+            const comments = await res.json();
+            document.getElementById('commentsArea').innerHTML = comments.map(c => `
+                <div class="comment">
+                    <strong>@${c.user?.username || 'Anónimo'}</strong>
+                    <p>${c.content}</p>
+                </div>
+            `).join('');
+        }
+
+        async function addComment() {
+            const input = document.getElementById('commentInput');
+            await fetch(`${API}/videos/${videoActual}/comments?content=${input.value}`, {
+                method: 'POST'
+            });
+            input.value = '';
+            loadComments();
+        }
+
+        // Recomendados
+        async function loadRecommended() {
+            const res = await fetch(`${API}/videos/${videoActual}/recommended`);
+            const videos = await res.json();
+            document.getElementById('sidebar').innerHTML = videos.map(v => `
+                <div class="side-card" onclick="openVideo(${v.id})">
+                    <img src="${v.thumbnail_url || ''}" alt="${v.title}">
+                    <div>
+                        <p style="font-weight:bold;">${v.title}</p>
+                        <small>${v.views} vistas</small>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        // Subir video
+        function showUpload() {
+            document.getElementById('uploadModal').classList.add('active');
+        }
+
+        function closeUpload() {
+            document.getElementById('uploadModal').classList.remove('active');
+        }
+
+        document.getElementById('uploadForm').onsubmit = async (e) => {
+            e.preventDefault();
+            const form = new FormData();
+            form.append('title', document.getElementById('title').value);
+            form.append('description', document.getElementById('desc').value);
+            form.append('video', document.getElementById('videoFile').files[0]);
+            
+            const thumb = document.getElementById('thumbFile').files[0];
+            if (thumb) form.append('thumbnail', thumb);
+            
+            await fetch(`${API}/upload`, { method: 'POST', body: form });
+            closeUpload();
+            loadVideos();
+        };
+
+        // Inicial
+        loadVideos();
+    </script>
+</body>
+</html>
